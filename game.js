@@ -6,6 +6,8 @@ const SLING = { x: 270, y: 990 };
 const MAX_PULL = 110;
 const POWER = 1270;
 const GRAVITY = 900;
+const HEAD = { x: 285, y: FLOOR - 198, r: 47 }; // Jim's face
+const DAMAGE = 25;
 
 // x, y, w, h: where each picture sits around its own origin (copied from assets/layout.json)
 const PICTURES = {
@@ -14,11 +16,14 @@ const PICTURES = {
     head: ['characters/jim/jim_h_closed.webp', -51.0, -280.2, 103.2, 142.0],
     sling: ['props/sling.webp', -50.4, -17.8, 100.9, 217.8],
     shot: ['projectiles/a_dongle.webp', -30.9, -13.1, 58.1, 35.9],
+    dazed: ['characters/jim/jim_h_dazed.webp', -51.0, -280.2, 104.0, 145.2],
 };
 
 const images = {};
 let pull = null; // {x, y} while dragging
 let shot = null; // {x, y, vx, vy} while flying
+let stun = 0; // seconds left seeing stars
+let ego = 100;
 
 function load(name) {
     const img = new Image();
@@ -54,7 +59,7 @@ function render() {
 
     draw('set', 270, FLOOR);
     draw('body', 270, FLOOR); // body and head share one origin: the boss's feet
-    draw('head', 270, FLOOR);
+    draw(stun > 0 || ego === 0 ? 'dazed' : 'head', 270, FLOOR);
 
     const px = SLING.x + (pull ? pull.x : 0);
     const py = SLING.y + (pull ? pull.y : 0);
@@ -62,16 +67,36 @@ function render() {
     draw('sling', SLING.x, SLING.y);
     band(SLING.x - 40, SLING.y - 6, px, py); // in front
 
+    // ego bar
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(60, 60, 420, 28);
+    ctx.fillStyle = '#ff5a45';
+    ctx.fillRect(64, 64, 412 * ego / 100, 20);
+
+    if (ego == 0) {
+        ctx.fillStyle = '#12181b';
+        ctx.font = 'bold 36px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Ego crushed! Tap to replay', 270, 160);
+    };
+
     if (shot) draw('shot', shot.x, shot.y, shot.angle);
     else draw('shot', px, py);
 }
 
 function update(dt) {
+    stun = Math.max(0, stun - dt);
     if (!shot) return;
     shot.vy += GRAVITY * dt;
     shot.x += shot.vx * dt;
     shot.y += shot.vy * dt;
     shot.angle += 8 * dt;
+    if (Math.hypot(shot.x - HEAD.x, shot.y - HEAD.y) < HEAD.r + 17) {
+        ego = Math.max(0, ego - DAMAGE)
+        stun = 1.2;
+        shot = null;
+        return;
+    }
     const gone = shot.y > canvas.height || shot.x < -50 || shot.x > canvas.width + 50;
     if (gone) shot = null;
 }
@@ -94,6 +119,11 @@ function aim(e) {
 }
 
 canvas.addEventListener('pointerdown', e => {
+    if (ego === 0) {
+        ego = 100;
+        stun = 0;
+        return;
+    };
     const p = point(e);
     if (shot || Math.hypot(p.x - SLING.x, p.y - SLING.y) > 90) return;
     canvas.setPointerCapture(e.pointerId)
