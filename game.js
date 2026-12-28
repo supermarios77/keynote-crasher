@@ -3,6 +3,8 @@ const ctx = canvas.getContext('2d')
 
 const FLOOR = 780;
 const SLING = { x: 270, y: 990 };
+const MAX_PULL = 110;
+const POWER = 1270;
 const GRAVITY = 900;
 
 // x, y, w, h: where each picture sits around its own origin (copied from assets/layout.json)
@@ -15,7 +17,8 @@ const PICTURES = {
 };
 
 const images = {};
-let shot = { x: 270, y: 990, vx: 100, vy: -1100 }; // test throw
+let pull = null; // {x, y} while dragging
+let shot = null; // {x, y, vx, vy} while flying
 
 function load(name) {
     const img = new Image();
@@ -24,9 +27,23 @@ function load(name) {
     return img.decode();
 }
 
-function draw(name, x, y) {
+function draw(name, x, y, angle = 0) {
     const [, dx, dy, w, h] = PICTURES[name];
-    ctx.drawImage(images[name], x + dx, y + dy, w, h);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.drawImage(images[name], dx, dy, w, h);
+    ctx.restore();
+}
+
+function band(x1, y1, x2, y2) {
+    ctx.strokeStyle = "#ff5a45"
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
 }
 
 function render() {
@@ -38,10 +55,15 @@ function render() {
     draw('set', 270, FLOOR);
     draw('body', 270, FLOOR); // body and head share one origin: the boss's feet
     draw('head', 270, FLOOR);
-    draw('sling', SLING.x, SLING.y);
 
-    if (shot) draw('shot', shot.x, shot.y);
-    else draw('shot', SLING.x, SLING.y);
+    const px = SLING.x + (pull ? pull.x : 0);
+    const py = SLING.y + (pull ? pull.y : 0);
+    band(SLING.x + 40, SLING.y - 6, px, py); // behind the sling
+    draw('sling', SLING.x, SLING.y);
+    band(SLING.x - 40, SLING.y - 6, px, py); // in front
+
+    if (shot) draw('shot', shot.x, shot.y, shot.angle);
+    else draw('shot', px, py);
 }
 
 function update(dt) {
@@ -49,9 +71,54 @@ function update(dt) {
     shot.vy += GRAVITY * dt;
     shot.x += shot.vx * dt;
     shot.y += shot.vy * dt;
+    shot.angle += 8 * dt;
     const gone = shot.y > canvas.height || shot.x < -50 || shot.x > canvas.width + 50;
     if (gone) shot = null;
 }
+
+// finger position in canvas units (the canvas is scaled to fit the screen)
+function point(e) {
+    const r = canvas.getBoundingClientRect();
+    const scale = Math.min(r.width / canvas.width, r.height / canvas.height)
+    return {
+        x: (e.clientX - r.left - (r.width - canvas.width * scale) / 2) / scale,
+        y: (e.clientY - r.top - (r.height - canvas.height * scale) / 2) / scale,
+    };
+}
+
+function aim(e) {
+    const p = point(e);
+    const x = p.x - SLING.x, y = p.y - SLING.y;
+    const k = Math.min(1, MAX_PULL / Math.hypot(x, y));
+    pull = { x: x * k, y: y * k };
+}
+
+canvas.addEventListener('pointerdown', e => {
+    const p = point(e);
+    if (shot || Math.hypot(p.x - SLING.x, p.y - SLING.y) > 90) return;
+    canvas.setPointerCapture(e.pointerId)
+    aim(e);
+});
+
+canvas.addEventListener('pointermove', e => {
+    if (pull) aim(e);
+});
+
+canvas.addEventListener('pointerup', () => {
+    if (!pull) return;
+    const length = Math.hypot(pull.x, pull.y);
+    if (length > 16 && pull.y > 0) { // pulled down far enough
+        const speed = POWER * length / MAX_PULL;
+        shot = {
+            x: SLING.x + pull.x, y: SLING.y + pull.y,
+            vx: -pull.x / length * speed, vy: -pull.y / length * speed,
+            angle: 0,
+        };
+    }
+    pull = null;
+});
+
+canvas.addEventListener('pointercancel', () => { pull = null; });
 
 let last = 0;
 
