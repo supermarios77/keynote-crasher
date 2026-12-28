@@ -5,25 +5,35 @@ const FLOOR = 780;
 const SLING = { x: 270, y: 990 };
 const MAX_PULL = 110;
 const POWER = 1270;
-const GRAVITY = 900;
-const HEAD = { x: 285, y: FLOOR - 198, r: 47 }; // Jim's face
-const DAMAGE = 25;
+const AMMO = { // the keys match the names in PICTURES
+    dongle: { gravity: 900, damage: 15, size: 17 },
+    star: { gravity: 1400, damage: 35, size: 24 },
+}
+const HEAD = { y: FLOOR - 198, r: 47 }; // Jim's face
+const boss = { x: 270, speed: 90 }; // where his feet are, pixels per second
 
 // x, y, w, h: where each picture sits around its own origin (copied from assets/layout.json)
 const PICTURES = {
     set: ['sets/set_jim.webp', -445.4, -292.3, 945.4, 293.1],
     body: ['characters/jim/jim_b_hold.webp', -59.2, -164.8, 145.2, 168.4],
     head: ['characters/jim/jim_h_closed.webp', -51.0, -280.2, 103.2, 142.0],
-    sling: ['props/sling.webp', -50.4, -17.8, 100.9, 217.8],
-    shot: ['projectiles/a_dongle.webp', -30.9, -13.1, 58.1, 35.9],
     dazed: ['characters/jim/jim_h_dazed.webp', -51.0, -280.2, 104.0, 145.2],
+    sling: ['props/sling.webp', -50.4, -17.8, 100.9, 217.8],
+    dongle: ['projectiles/a_dongle.webp', -30.9, -13.1, 58.1, 35.9],
+    star: ['projectiles/a_star.webp', -29.1, -31.3, 58.9, 57.0],
 };
 
 const images = {};
+const BUTTONS = [
+    { kind: 'dongle', x: 80, y: 1080 },
+    { kind: 'star', x: 460, y: 1080 },
+]
+
 let pull = null; // {x, y} while dragging
 let shot = null; // {x, y, vx, vy} while flying
 let stun = 0; // seconds left seeing stars
 let ego = 100;
+let ammo = 'dongle';
 
 function load(name) {
     const img = new Image();
@@ -58,8 +68,8 @@ function render() {
     ctx.fillRect(0, FLOOR, canvas.width, canvas.height - FLOOR)
 
     draw('set', 270, FLOOR);
-    draw('body', 270, FLOOR); // body and head share one origin: the boss's feet
-    draw(stun > 0 || ego === 0 ? 'dazed' : 'head', 270, FLOOR);
+    draw('body', boss.x, FLOOR); // body and head share one origin: the boss's feet
+    draw(stun > 0 || ego === 0 ? 'dazed' : 'head', boss.x, FLOOR);
 
     const px = SLING.x + (pull ? pull.x : 0);
     const py = SLING.y + (pull ? pull.y : 0);
@@ -80,19 +90,35 @@ function render() {
         ctx.fillText('Ego crushed! Tap to replay', 270, 160);
     };
 
-    if (shot) draw('shot', shot.x, shot.y, shot.angle);
-    else draw('shot', px, py);
+    for (const b of BUTTONS) {
+        ctx.fillStyle = b.kind === ammo ? '#ffc53d' : '#fff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 48, 0, Math.PI * 2);
+        ctx.fill();
+        draw(b.kind, b.x, b.y);
+    };
+
+    if (shot) draw(shot.kind, shot.x, shot.y, shot.angle);
+    else draw(ammo, px, py);
 }
 
 function update(dt) {
     stun = Math.max(0, stun - dt);
+    if (stun === 0 && ego > 0) {
+        boss.x += boss.speed * dt;
+        if (boss.x > 420) boss.speed = -Math.abs(boss.speed);
+        if (boss.x < 120) boss.speed = Math.abs(boss.speed);
+    }
+
     if (!shot) return;
-    shot.vy += GRAVITY * dt;
+    const a = AMMO[shot.kind];
+    shot.vy += a.gravity * dt;
     shot.x += shot.vx * dt;
     shot.y += shot.vy * dt;
     shot.angle += 8 * dt;
-    if (Math.hypot(shot.x - HEAD.x, shot.y - HEAD.y) < HEAD.r + 17) {
-        ego = Math.max(0, ego - DAMAGE)
+
+    if (Math.hypot(shot.x - (boss.x + 15), shot.y - HEAD.y) < HEAD.r + a.size) {
+        ego = Math.max(0, ego - a.damage);
         stun = 1.2;
         shot = null;
         return;
@@ -125,6 +151,11 @@ canvas.addEventListener('pointerdown', e => {
         return;
     };
     const p = point(e);
+    const button = BUTTONS.find(b => Math.hypot(p.x - b.x, p.y - b.y) < 48);
+    if (button) {
+        ammo = button.kind;
+        return;
+    }
     if (shot || Math.hypot(p.x - SLING.x, p.y - SLING.y) > 90) return;
     canvas.setPointerCapture(e.pointerId)
     aim(e);
@@ -143,6 +174,7 @@ canvas.addEventListener('pointerup', () => {
             x: SLING.x + pull.x, y: SLING.y + pull.y,
             vx: -pull.x / length * speed, vy: -pull.y / length * speed,
             angle: 0,
+            kind: ammo,
         };
     }
     pull = null;
